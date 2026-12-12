@@ -1,4 +1,4 @@
-//! Windows: ReadProcessMemory / WriteProcessMemory on the WowB.exe process started by the launcher.
+//! Windows: ReadProcessMemory / WriteProcessMemory on the Wow.exe / WowB.exe process started by the launcher.
 
 use super::Memory;
 use std::ffi::c_void;
@@ -102,7 +102,7 @@ impl Memory for ProcessMemory {
     }
 }
 
-/// The running WowB.exe using the most memory.
+/// The running Wow.exe / WowB.exe using the most memory.
 pub fn find_client() -> Option<ProcessMemory> {
     let mut best: Option<(u64, ProcessMemory)> = None;
     unsafe {
@@ -112,7 +112,7 @@ pub fn find_client() -> Option<ProcessMemory> {
         while ok {
             let len = entry.szExeFile.iter().position(|c| *c == 0).unwrap_or(entry.szExeFile.len());
             let name = String::from_utf16_lossy(&entry.szExeFile[..len]);
-            if name.eq_ignore_ascii_case("WowB.exe") {
+            if crate::config::CLIENT_EXES.iter().any(|e| name.eq_ignore_ascii_case(e)) {
                 if let Some(p) = ProcessMemory::open(entry.th32ProcessID) {
                     let rss = p.rss();
                     if best.as_ref().map_or(true, |(r, _)| rss > *r) {

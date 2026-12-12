@@ -74,7 +74,8 @@ impl Default for LinuxSettings {
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
     pub server: Server,
-    /// The `_classic_beta_` folder (contains WowB.exe, or the game .app on macOS).
+    /// The game folder: `_forever_` (Wow.exe) since client 70790, `_classic_beta_` (WowB.exe) before; on macOS the
+    /// folder holding the game .app.
     pub game_dir: String,
     /// textLocale / audioLocale, e.g. frFR.
     pub locale: String,
@@ -146,7 +147,7 @@ impl Settings {
         write_private(&config_dir().join("settings.json"), &serde_json::to_vec_pretty(self).unwrap())
     }
 
-    /// WowB.exe (Windows, Linux/Wine) or the game .app (macOS).
+    /// Wow.exe / WowB.exe (Windows, Linux/Wine) or the game .app (macOS).
     pub fn exe(&self) -> PathBuf {
         game_binary(Path::new(&self.game_dir))
     }
@@ -170,10 +171,23 @@ impl Session {
     }
 }
 
+/// Battle.net products of the Forever client: `wowf` since 1.60.1.70790 (`_forever_`), `wow_classic_beta` before.
+const PRODUCTS: [&str; 2] = ["wowf", "wow_classic_beta"];
+
+/// Game executables (Windows, Linux/Wine), newest layout first.
+pub const CLIENT_EXES: [&str; 2] = ["Wow.exe", "WowB.exe"];
+
+/// Game folders under "World of Warcraft", newest layout first.
+const GAME_DIRS: [&str; 2] = ["_forever_", "_classic_beta_"];
+
+fn is_forever_row(line: &str) -> bool {
+    line.split('|').any(|f| PRODUCTS.contains(&f))
+}
+
 /// Language the client was installed with, from the Tags column of .build.info next to the game folder.
 pub fn installed_locale(game_dir: &Path) -> Option<String> {
     let info = std::fs::read_to_string(game_dir.parent()?.join(".build.info")).ok()?;
-    let line = info.lines().find(|l| l.contains("wow_classic_beta"))?;
+    let line = info.lines().find(|l| is_forever_row(l))?;
     LOCALES.iter().find(|l| line.contains(&format!("{l} text"))).map(|l| l.to_string())
 }
 
@@ -186,14 +200,18 @@ pub fn installed_version(game_dir: &Path) -> Option<String> {
     let product = header.iter().position(|c| *c == "Product")?;
     lines
         .map(|l| l.split('|').collect::<Vec<_>>())
-        .find(|row| row.get(product) == Some(&"wow_classic_beta"))
+        .find(|row| row.get(product).is_some_and(|p| PRODUCTS.contains(p)))
         .and_then(|row| row.get(version).map(|v| v.to_string()))
         .filter(|v| !v.is_empty())
 }
 
 #[cfg(not(target_os = "macos"))]
 fn game_binary(dir: &Path) -> PathBuf {
-    dir.join("WowB.exe")
+    CLIENT_EXES
+        .iter()
+        .map(|exe| dir.join(exe))
+        .find(|p| p.exists())
+        .unwrap_or_else(|| dir.join(CLIENT_EXES[0]))
 }
 
 /// Re-signed copy of the game app that the launcher starts on macOS (see macos.rs), next to the original.
@@ -225,22 +243,27 @@ fn detect_game_dir() -> Option<String> {
     let mut candidates: Vec<PathBuf> = Vec::new();
     #[cfg(windows)]
     for root in ["C:\\Program Files (x86)", "C:\\Program Files", "D:\\", "D:\\Games", "E:\\", "E:\\Games"] {
-        candidates.push(Path::new(root).join("World of Warcraft").join("_classic_beta_"));
+        for d in GAME_DIRS {
+            candidates.push(Path::new(root).join("World of Warcraft").join(d));
+        }
     }
     #[cfg(target_os = "macos")]
     for root in ["/Applications/World of Warcraft", &home().join("Applications/World of Warcraft").to_string_lossy()] {
-        candidates.push(Path::new(root).join("_classic_beta_"));
+        for d in GAME_DIRS {
+            candidates.push(Path::new(root).join(d));
+        }
     }
     #[cfg(target_os = "linux")]
     {
-        // a Lutris entry that already points at WowB.exe
+        // a Lutris entry that already points at Wow.exe / WowB.exe
         if let Ok(dir) = std::fs::read_dir(home().join(".local/share/lutris/games")) {
             for entry in dir.flatten() {
                 if let Ok(text) = std::fs::read_to_string(entry.path()) {
                     for line in text.lines() {
                         if let Some(exe) = line.trim().strip_prefix("exe:") {
                             let exe = exe.trim().trim_matches(|c| c == '\'' || c == '"');
-                            if exe.to_ascii_lowercase().ends_with("wowb.exe") {
+                            let lower = exe.to_ascii_lowercase();
+                            if CLIENT_EXES.iter().any(|e| lower.ends_with(&format!("/{}", e.to_ascii_lowercase()))) {
                                 if let Some(parent) = Path::new(exe).parent() {
                                     candidates.push(parent.to_path_buf());
                                 }
@@ -250,9 +273,10 @@ fn detect_game_dir() -> Option<String> {
                 }
             }
         }
-        for p in ["Games/battlenet/drive_c/Program Files (x86)/World of Warcraft/_classic_beta_",
-                  "Games/World of Warcraft/_classic_beta_"] {
-            candidates.push(home().join(p));
+        for base in ["Games/battlenet/drive_c/Program Files (x86)/World of Warcraft", "Games/World of Warcraft"] {
+            for d in GAME_DIRS {
+                candidates.push(home().join(base).join(d));
+            }
         }
     }
     candidates.into_iter().find(|p| game_binary(p).exists()).map(|p| p.to_string_lossy().into_owned())
