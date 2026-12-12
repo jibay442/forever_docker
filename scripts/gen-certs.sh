@@ -7,10 +7,12 @@
 #   certs/ca/forever_root_ca.crt   CA certificate -> give it to players (import into "Trusted Root CAs")
 #   certs/ca/forever_root_ca.key   CA private key -> NEVER share it
 #
-# Usage: ./scripts/gen-certs.sh [days]   (default 825 days)
+# Usage: ./scripts/gen-certs.sh [days]   (default 395 days)
+# NOTE: keep the server cert <= 398 days. macOS/Apple TLS (and the Mac client) reject any
+# server certificate with a lifetime over 398 days, which shows up as login "ERROR_DENIED".
 set -eu
 
-DAYS="${1:-825}"
+DAYS="${1:-395}"
 HOST=trinity.actual.battle.net
 DIR="$(cd "$(dirname "$0")/.." && pwd)/certs"
 CA="$DIR/ca"

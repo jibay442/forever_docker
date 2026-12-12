@@ -1,0 +1,30 @@
+diff --git a/sql/custom/world/2026_12_11_00_world_warrior_base_abilities_trainer.sql b/sql/custom/world/2026_12_11_00_world_warrior_base_abilities_trainer.sql
+new file mode 100644
+index 0000000000000000000000000000000000000000..e9c5a06a908c82fd372983163a651b6cf029ff2c
+--- /dev/null
++++ b/sql/custom/world/2026_12_11_00_world_warrior_base_abilities_trainer.sql
+@@ -0,0 +1,24 @@
++-- Classic 1.60 warrior: the base / rank-1 abilities were missing from every warrior trainer
++-- (only ranks 2+ were imported), so rank chains (Sunder Armor) and single-rank skills (Taunt,
++-- Defensive Stance, the stances) could never be learned. Add the 11 missing abilities to every
++-- warrior trainer, identified as those teaching Sunder Armor rank 2 (spell 7405, present in the
++-- base data). Idempotent: re-running adds nothing. Talent abilities (Mortal Strike, Bloodthirst,
++-- Shield Slam, Last Stand) still require the matching talent before the trainer offers them.
++INSERT INTO `trainer_spell`
++  (`TrainerId`,`SpellId`,`MoneyCost`,`ReqSkillLine`,`ReqSkillRank`,`ReqAbility1`,`ReqAbility2`,`ReqAbility3`,`ReqLevel`,`VerifiedBuild`)
++SELECT wt.`TrainerId`, m.spell, GREATEST(100, m.lvl*500), 0,0,0,0,0, m.lvl, 70374
++FROM (SELECT DISTINCT `TrainerId` FROM `trainer_spell` WHERE `SpellId`=7405) wt
++JOIN (
++      SELECT 7386 AS spell, 10 AS lvl   -- Sunder Armor (rank 1)
++UNION ALL SELECT 2457, 1                -- Battle Stance
++UNION ALL SELECT 78,   1                -- Heroic Strike (rank 1)
++UNION ALL SELECT 355,  10               -- Taunt
++UNION ALL SELECT 71,   10               -- Defensive Stance
++UNION ALL SELECT 20252,22               -- Intercept (rank 1)
++UNION ALL SELECT 2458, 30               -- Berserker Stance
++UNION ALL SELECT 12294,40               -- Mortal Strike (rank 1, talent)
++UNION ALL SELECT 23922,40               -- Shield Slam (rank 1, talent)
++UNION ALL SELECT 23881,40               -- Bloodthirst (rank 1, talent)
++UNION ALL SELECT 12975,45               -- Last Stand (talent)
++) m
++WHERE NOT EXISTS (SELECT 1 FROM `trainer_spell` x WHERE x.`TrainerId`=wt.`TrainerId` AND x.`SpellId`=m.spell);
