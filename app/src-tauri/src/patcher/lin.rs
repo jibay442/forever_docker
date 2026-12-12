@@ -80,20 +80,20 @@ fn is_client(pid: u32) -> bool {
         .ok()
         .and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_lowercase()))
         .unwrap_or_default();
-    // _forever_ client is Wow.exe; the older beta was WowB.exe.
-    let is_wow_exe = |s: &str| s.ends_with("/wow.exe") || s == "wow.exe" || s.ends_with("/wowb.exe") || s == "wowb.exe";
-    if is_wow_exe(&argv0) && exe.starts_with("wine") {
+    if (argv0.ends_with("/wowb.exe") || argv0 == "wowb.exe") && exe.starts_with("wine") {
         return true;
     }
     std::fs::read_to_string(format!("/proc/{pid}/maps"))
-        .map(|m| m.lines().any(|l| {
-            let l = l.trim_end().to_lowercase();
-            l.ends_with("/wow.exe") || l.ends_with("/wowb.exe")
-        }))
+        .map(|m| {
+            m.lines().any(|l| {
+                let l = l.trim_end().to_lowercase();
+                crate::config::CLIENT_EXES.iter().any(|e| l.ends_with(&format!("/{}", e.to_lowercase())))
+            })
+        })
         .unwrap_or(false)
 }
 
-/// The game process: the WowB.exe Wine process using the most memory (the launcher stub uses ~30 MB).
+/// The game process: the Wow.exe / WowB.exe Wine process using the most memory (the launcher stub uses ~30 MB).
 pub fn find_client() -> Option<ProcessMemory> {
     let me = std::process::id();
     let mut best: Option<(u64, u32)> = None;
