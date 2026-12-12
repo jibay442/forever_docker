@@ -1,5 +1,5 @@
 # Optional: publish the website through an existing Traefik (v2/v3) reverse proxy.
-#   docker compose -f docker-compose.yml -f docker-compose.traefik.yml up -d
+#   docker compose -f docker-compose.yml -f docker-compose.traefik.yml up -d   (run after the server is up)
 # Set SITE_DOMAIN in .env; TRAEFIK_NETWORK is the Docker network Traefik watches,
 # TRAEFIK_ENTRYPOINT / TRAEFIK_CERTRESOLVER the names used in your Traefik configuration.
 services:

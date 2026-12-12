@@ -16,7 +16,7 @@ fn build_keypatch() {
     assert!(status.success(), "building {src} failed");
 }
 
-/// The public certificate of your server's CA (scripts/gen-certs.sh writes it to certs/ca/forever_root_ca.crt):
+/// The public certificate of your server's CA (ForeverCore's docker/scripts/gen-certs.sh writes it to docker/certs/ca/forever_root_ca.crt):
 /// the FOREVER_CA_CERT variable (its PEM text, as GitHub Actions passes it), else resources/forever_root_ca.crt.
 fn embed_ca() {
     let file = "resources/forever_root_ca.crt";

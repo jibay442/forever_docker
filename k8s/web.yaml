@@ -1,0 +1,50 @@
+# Account sign-up website, added to the ForeverCore server's kind cluster and "forever" namespace
+# (ForeverCore, branch docker: docker/k8s). Reads the server's forever-env ConfigMap and forever-secrets
+# (DB_PASSWORD); its own SOAP password is in forever-web-secrets. See k8s/README.md.
+# ---------------- web ----------------
+apiVersion: v1
+kind: Service
+metadata: { name: web, namespace: forever }
+spec:
+  selector: { app: web }
+  ports: [{ port: 8000, targetPort: 8000 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: web, namespace: forever }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: web } }
+  template:
+    metadata: { labels: { app: web } }
+    spec:
+      containers:
+        - name: web
+          image: forever-web:latest
+          imagePullPolicy: IfNotPresent
+          envFrom: [{ configMapRef: { name: forever-env } }]
+          env:
+            - { name: SOAP_URL, value: "http://worldserver:7878/" }
+            - { name: SERVER_NAME, value: "Forever" }
+            - { name: SOAP_USER, value: "FOREVERWEB" }
+            - { name: GAME_VERSION, value: "1.60.1" }
+            - { name: SIGNUPS_PER_IP_PER_HOUR, value: "3" }
+            - { name: CA_CERT, value: "/certs/ca/forever_root_ca.crt" }
+            - name: DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: forever-secrets, key: DB_PASSWORD } }
+            - name: SOAP_PASSWORD
+              valueFrom: { secretKeyRef: { name: forever-web-secrets, key: SOAP_PASSWORD } }
+          ports: [{ containerPort: 8000 }]
+          volumeMounts:
+            - { name: certs, mountPath: /certs, readOnly: true }
+      volumes:
+        - { name: certs, hostPath: { path: /forever/certs, type: Directory } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: web-ext, namespace: forever }
+spec:
+  type: NodePort
+  selector: { app: web }
+  ports:
+    - { name: http, port: 8000, targetPort: 8000, nodePort: 31088 }
