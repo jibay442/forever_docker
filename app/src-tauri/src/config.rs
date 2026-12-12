@@ -223,24 +223,30 @@ fn game_binary(dir: &Path) -> PathBuf {
 
 fn detect_game_dir() -> Option<String> {
     let mut candidates: Vec<PathBuf> = Vec::new();
+    // Since client 1.60.1.70790 the Forever client is the `_forever_` CASC product (Wow.exe); older
+    // installs are `_classic_beta_` (WowB.exe). Prefer `_forever_`, fall back to `_classic_beta_`.
     #[cfg(windows)]
     for root in ["C:\\Program Files (x86)", "C:\\Program Files", "D:\\", "D:\\Games", "E:\\", "E:\\Games"] {
-        candidates.push(Path::new(root).join("World of Warcraft").join("_classic_beta_"));
+        let wow = Path::new(root).join("World of Warcraft");
+        candidates.push(wow.join("_forever_"));
+        candidates.push(wow.join("_classic_beta_"));
     }
     #[cfg(target_os = "macos")]
     for root in ["/Applications/World of Warcraft", &home().join("Applications/World of Warcraft").to_string_lossy()] {
+        candidates.push(Path::new(root).join("_forever_"));
         candidates.push(Path::new(root).join("_classic_beta_"));
     }
     #[cfg(target_os = "linux")]
     {
-        // a Lutris entry that already points at WowB.exe
+        // a Lutris entry that already points at the game exe (Wow.exe for _forever_, WowB.exe for the old beta)
         if let Ok(dir) = std::fs::read_dir(home().join(".local/share/lutris/games")) {
             for entry in dir.flatten() {
                 if let Ok(text) = std::fs::read_to_string(entry.path()) {
                     for line in text.lines() {
                         if let Some(exe) = line.trim().strip_prefix("exe:") {
                             let exe = exe.trim().trim_matches(|c| c == '\'' || c == '"');
-                            if exe.to_ascii_lowercase().ends_with("wowb.exe") {
+                            let low = exe.to_ascii_lowercase();
+                            if low.ends_with("wow.exe") || low.ends_with("wowb.exe") {
                                 if let Some(parent) = Path::new(exe).parent() {
                                     candidates.push(parent.to_path_buf());
                                 }
@@ -250,7 +256,9 @@ fn detect_game_dir() -> Option<String> {
                 }
             }
         }
-        for p in ["Games/battlenet/drive_c/Program Files (x86)/World of Warcraft/_classic_beta_",
+        for p in ["Games/battlenet/drive_c/Program Files (x86)/World of Warcraft/_forever_",
+                  "Games/World of Warcraft/_forever_",
+                  "Games/battlenet/drive_c/Program Files (x86)/World of Warcraft/_classic_beta_",
                   "Games/World of Warcraft/_classic_beta_"] {
             candidates.push(home().join(p));
         }

@@ -80,11 +80,16 @@ fn is_client(pid: u32) -> bool {
         .ok()
         .and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_lowercase()))
         .unwrap_or_default();
-    if (argv0.ends_with("/wowb.exe") || argv0 == "wowb.exe") && exe.starts_with("wine") {
+    // _forever_ client is Wow.exe; the older beta was WowB.exe.
+    let is_wow_exe = |s: &str| s.ends_with("/wow.exe") || s == "wow.exe" || s.ends_with("/wowb.exe") || s == "wowb.exe";
+    if is_wow_exe(&argv0) && exe.starts_with("wine") {
         return true;
     }
     std::fs::read_to_string(format!("/proc/{pid}/maps"))
-        .map(|m| m.lines().any(|l| l.trim_end().to_lowercase().ends_with("/wowb.exe")))
+        .map(|m| m.lines().any(|l| {
+            let l = l.trim_end().to_lowercase();
+            l.ends_with("/wow.exe") || l.ends_with("/wowb.exe")
+        }))
         .unwrap_or(false)
 }
 

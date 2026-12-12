@@ -183,10 +183,16 @@ static void *watch(void *arg) {
                 say("waiting for the key store...");
                 said_waiting = 1;
             }
-            usleep(500 * 1000);
+            // The game builds the store during login and uses its region-8 key almost immediately
+            // for the realm handshake. Scan near-continuously (not every 500 ms) so the key is
+            // replaced before that first use, which otherwise fails the first login and bounces the
+            // player to the reconnect screen. find_stores() itself takes real time, so this is
+            // back-to-back scans for the few seconds of the login window, not a busy spin; once the
+            // store is found and patched the loop idles at sleep(2) above.
+            usleep(10 * 1000);
         } else {
             say("%d key stores at once: waiting", n);
-            usleep(500 * 1000);
+            usleep(10 * 1000);
         }
     }
     return NULL;
