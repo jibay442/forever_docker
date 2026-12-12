@@ -6,3 +6,4 @@ downloads/*
 __pycache__/
 *.pyc
 app/src-tauri/resources/forever_root_ca.crt
+builds/
