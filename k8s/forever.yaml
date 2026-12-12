@@ -217,3 +217,29 @@ spec:
   selector: { app: web }
   ports:
     - { name: http, port: 8000, targetPort: 8000, nodePort: 31088 }
+---
+# The worldserver re-marks the realm REALM_FLAG_OFFLINE during its (slow) startup, after the
+# entrypoint set flag=0 — so clients could see "No realms available" after a restart. This keeps
+# the realm online: every minute, set flag=0 if something cleared it. Idempotent and cheap.
+apiVersion: batch/v1
+kind: CronJob
+metadata: { name: realm-keep-online, namespace: forever }
+spec:
+  schedule: "* * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      ttlSecondsAfterFinished: 120
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: set-online
+              image: mysql:8.0
+              imagePullPolicy: IfNotPresent
+              command: ["sh","-c","mysql -hmysql -uroot -p\"$MYSQL_ROOT_PASSWORD\" -e \"UPDATE auth.realmlist SET flag=0 WHERE id=70 AND flag<>0;\""]
+              env:
+                - name: MYSQL_ROOT_PASSWORD
+                  valueFrom: { secretKeyRef: { name: forever-secrets, key: MYSQL_ROOT_PASSWORD } }
