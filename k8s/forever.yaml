@@ -1,0 +1,219 @@
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: forever-env, namespace: forever }
+data:
+  TZ: "UTC"
+  DB_HOST: "mysql"
+  DB_PORT: "3306"
+  DB_USER: "trinity"
+  CLIENT_BUILD: "71346"
+  REALM_NAME: "Forever"
+  PUBLIC_ADDRESS: "127.0.0.1"
+  REALM_LOCAL_ADDRESS: "127.0.0.1"
+  REALM_LOCAL_SUBNET_MASK: "255.255.255.0"
+  MMAP_PATHFINDING: "0"
+  GAME_VERSION: "1.60.1"
+  SOAP_USER: "FOREVERWEB"
+  SIGNUPS_PER_IP_PER_HOUR: "3"
+---
+# ---------------- MySQL ----------------
+apiVersion: v1
+kind: Service
+metadata: { name: mysql, namespace: forever }
+spec:
+  selector: { app: mysql }
+  ports: [{ port: 3306, targetPort: 3306 }]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: { name: mysql, namespace: forever }
+spec:
+  serviceName: mysql
+  replicas: 1
+  selector: { matchLabels: { app: mysql } }
+  template:
+    metadata: { labels: { app: mysql } }
+    spec:
+      containers:
+        - name: mysql
+          image: mysql:8.0
+          args:
+            - --max-allowed-packet=1G
+            - --skip-log-bin
+            - --innodb-buffer-pool-size=512M
+            - --character-set-server=utf8mb4
+            - --collation-server=utf8mb4_unicode_ci
+          env:
+            - { name: TZ, value: "UTC" }
+            - { name: DB_USER, value: "trinity" }
+            - name: MYSQL_ROOT_PASSWORD
+              valueFrom: { secretKeyRef: { name: forever-secrets, key: MYSQL_ROOT_PASSWORD } }
+            - name: DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: forever-secrets, key: DB_PASSWORD } }
+          ports: [{ containerPort: 3306 }]
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/mysql }
+            - { name: init, mountPath: /docker-entrypoint-initdb.d, readOnly: true }
+          readinessProbe:
+            exec: { command: ["sh","-c","mysqladmin ping -h127.0.0.1 -uroot -p\"$MYSQL_ROOT_PASSWORD\" --silent"] }
+            initialDelaySeconds: 20
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 30
+      volumes:
+        - { name: init, configMap: { name: mysql-init } }
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: { requests: { storage: 10Gi } }
+---
+# ---------------- worldserver ----------------
+apiVersion: v1
+kind: Service
+metadata: { name: worldserver, namespace: forever }
+spec:
+  selector: { app: worldserver }
+  ports:
+    - { name: world, port: 8085, targetPort: 8085 }
+    - { name: soap, port: 7878, targetPort: 7878 }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: worldserver, namespace: forever }
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: worldserver } }
+  template:
+    metadata: { labels: { app: worldserver } }
+    spec:
+      containers:
+        - name: worldserver
+          image: forever-trinitycore:latest
+          imagePullPolicy: IfNotPresent
+          args: ["worldserver"]
+          stdin: true
+          tty: true
+          envFrom: [{ configMapRef: { name: forever-env } }]
+          env:
+            - { name: SOAP_ENABLED, value: "1" }
+            - { name: PACKET_LOG, value: "0" }
+            - name: DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: forever-secrets, key: DB_PASSWORD } }
+          ports: [{ containerPort: 8085 }, { containerPort: 7878 }]
+          volumeMounts:
+            - { name: data, mountPath: /opt/trinitycore/data, readOnly: true }
+            - { name: overrides, mountPath: /opt/trinitycore/overrides, readOnly: true }
+            - { name: logs, mountPath: /opt/trinitycore/logs }
+      volumes:
+        - { name: data, hostPath: { path: /forever/data, type: Directory } }
+        - { name: overrides, configMap: { name: overrides } }
+        - { name: logs, emptyDir: {} }
+---
+# ---------------- bnetserver ----------------
+apiVersion: v1
+kind: Service
+metadata: { name: bnetserver, namespace: forever }
+spec:
+  selector: { app: bnetserver }
+  ports:
+    - { name: bnet, port: 1119, targetPort: 1119 }
+    - { name: login, port: 8081, targetPort: 8081 }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: bnetserver, namespace: forever }
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: bnetserver } }
+  template:
+    metadata: { labels: { app: bnetserver } }
+    spec:
+      hostAliases:
+        - ip: "127.0.0.1"
+          hostnames: ["trinity.actual.battle.net"]
+      containers:
+        - name: bnetserver
+          image: forever-trinitycore:latest
+          imagePullPolicy: IfNotPresent
+          args: ["bnetserver"]
+          envFrom: [{ configMapRef: { name: forever-env } }]
+          env:
+            - name: DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: forever-secrets, key: DB_PASSWORD } }
+          ports: [{ containerPort: 1119 }, { containerPort: 8081 }]
+          volumeMounts:
+            - { name: certs, mountPath: /opt/trinitycore/certs, readOnly: true }
+            - { name: overrides, mountPath: /opt/trinitycore/overrides, readOnly: true }
+            - { name: logs, mountPath: /opt/trinitycore/logs }
+      volumes:
+        - { name: certs, hostPath: { path: /forever/certs, type: Directory } }
+        - { name: overrides, configMap: { name: overrides } }
+        - { name: logs, emptyDir: {} }
+---
+# ---------------- web ----------------
+apiVersion: v1
+kind: Service
+metadata: { name: web, namespace: forever }
+spec:
+  selector: { app: web }
+  ports: [{ port: 8000, targetPort: 8000 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: web, namespace: forever }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: web } }
+  template:
+    metadata: { labels: { app: web } }
+    spec:
+      containers:
+        - name: web
+          image: forever-web:latest
+          imagePullPolicy: IfNotPresent
+          envFrom: [{ configMapRef: { name: forever-env } }]
+          env:
+            - { name: SOAP_URL, value: "http://worldserver:7878/" }
+            - { name: SERVER_NAME, value: "Forever" }
+            - { name: CA_CERT, value: "/certs/ca/forever_root_ca.crt" }
+            - name: DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: forever-secrets, key: DB_PASSWORD } }
+            - name: SOAP_PASSWORD
+              valueFrom: { secretKeyRef: { name: forever-secrets, key: SOAP_PASSWORD } }
+          ports: [{ containerPort: 8000 }]
+          volumeMounts:
+            - { name: certs, mountPath: /certs, readOnly: true }
+      volumes:
+        - { name: certs, hostPath: { path: /forever/certs, type: Directory } }
+---
+# ---------------- external access (kind host port mappings) ----------------
+apiVersion: v1
+kind: Service
+metadata: { name: bnetserver-ext, namespace: forever }
+spec:
+  type: NodePort
+  selector: { app: bnetserver }
+  ports:
+    - { name: bnet, port: 1119, targetPort: 1119, nodePort: 31119 }
+    - { name: login, port: 8081, targetPort: 8081, nodePort: 31081 }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: worldserver-ext, namespace: forever }
+spec:
+  type: NodePort
+  selector: { app: worldserver }
+  ports:
+    - { name: world, port: 8085, targetPort: 8085, nodePort: 31085 }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: web-ext, namespace: forever }
+spec:
+  type: NodePort
+  selector: { app: web }
+  ports:
+    - { name: http, port: 8000, targetPort: 8000, nodePort: 31088 }
